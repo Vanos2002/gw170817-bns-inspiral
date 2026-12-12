@@ -1,0 +1,11 @@
+# compiled binaries
+3_5PN_animation
+gw170817_magnetic
+*.o
+*.dSYM/
+# simulation output (regenerate by running the simulations)
+*.csv
+*.mp4
+*.gif
+__pycache__/
+.DS_Store
