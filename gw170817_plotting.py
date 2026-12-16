@@ -9,6 +9,7 @@ Usage:  python gw170817_plotting.py [gw170817_orbit.csv]
 """
 import sys
 import numpy as np
+import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
@@ -91,8 +92,57 @@ tmpl2 = field_line_template(R2, FIELD_SHELLS, N_AZIMUTH)
 # ----------------------------------------------------------------------------------------------
 # Figure
 # ----------------------------------------------------------------------------------------------
-fig = plt.figure(figsize=(10, 8))
+plt.style.use("dark_background")
+fig = plt.figure(figsize=(10, 8), facecolor="black")
+
+# Starfield: rendered ONCE into a single RGB image (off-screen), then shown as a plain picture behind the
+# transparent 3D axes. Drawing 1000+ scatter points and a smoothed glow on every redraw made rotation sluggish.
+def render_starfield(w_px, h_px, n_stars=1200, seed=170817):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    rng = np.random.default_rng(seed)
+    f = Figure(figsize=(w_px / 100, h_px / 100), dpi=100, facecolor="black")
+    FigureCanvasAgg(f)
+    a = f.add_axes([0, 0, 1, 1]); a.set_xlim(0, 1); a.set_ylim(0, 1); a.axis("off")
+    gx, gy = np.meshgrid(np.linspace(0, 1, 300), np.linspace(0, 1, 300))
+    glow = np.exp(-((gy - 0.35 - 0.3 * gx) / 0.12) ** 2)         # faint diagonal "Milky Way" band
+    a.imshow(glow, extent=(0, 1, 0, 1), origin="lower", cmap="magma", alpha=0.25, vmin=0, vmax=2.5,
+             interpolation="bicubic", aspect="auto")
+    sx, sy = rng.random(n_stars), rng.random(n_stars)
+    mag = rng.power(0.3, n_stars)                                  # mostly faint stars, a few bright ones
+    tint = np.array([[0.75, 0.85, 1.0], [1.0, 1.0, 1.0], [1.0, 0.9, 0.75]])[rng.integers(0, 3, n_stars)]
+    a.scatter(sx, sy, s=0.2 + 6 * mag**2, c=np.column_stack((tint, 0.3 + 0.7 * mag)), linewidths=0)
+    bright = mag > 0.97                                            # soft halos around the brightest stars
+    a.scatter(sx[bright], sy[bright], s=60 * mag[bright], c="white", alpha=0.08, linewidths=0)
+    f.canvas.draw()
+    return np.asarray(f.canvas.buffer_rgba()).copy()      # uint8 RGBA: no per-draw conversion
+
+
+class Backdrop(matplotlib.artist.Artist):
+    """Pastes a pre-rendered RGBA image straight onto the canvas: no resampling or colour conversion per redraw.
+    Re-renders only when the window size changes."""
+    def __init__(self):
+        super().__init__()
+        self.set_zorder(-10)
+        self._img, self._size = None, None
+
+    def draw(self, renderer):
+        size = (int(renderer.width), int(renderer.height))
+        if size != self._size:
+            self._img, self._size = render_starfield(*size)[::-1], size     # flip: draw_image origin is bottom-left
+        gc = renderer.new_gc()
+        renderer.draw_image(gc, 0, 0, self._img)
+        gc.restore()
+
+
+fig.add_artist(Backdrop())
+
 ax = fig.add_subplot(111, projection="3d")
+ax.set_facecolor((0, 0, 0, 0))
+for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+    axis.set_pane_color((0, 0, 0, 0))                              # transparent panes -> stars show through
+    axis._axinfo["grid"].update(color=(1, 1, 1, 0.08), linewidth=0.5)
+    axis.line.set_color((1, 1, 1, 0.3))
 
 pad = max(FIELD_SHELLS) * max(R1, R2) + 1
 allx = np.concatenate((X1, X2))
@@ -102,17 +152,17 @@ ax.set_box_aspect(hi - lo)          # equal scaling -> undistorted field lines
 ax.set_xlabel("X (M)"); ax.set_ylabel("Y (M)"); ax.set_zlabel("Z (M)")
 ax.set_title("GW170817-like BNS inspiral: EOB + resummed tides + 3.5PN flux + magnetic dipoles")
 
-traj1, = ax.plot([], [], [], lw=0.8, color="tab:red", alpha=0.6, label="NS 1 (%.2f M$_\\odot$)" % (par["m1"] * par["M_total_solar"]))
-traj2, = ax.plot([], [], [], lw=0.8, color="tab:blue", alpha=0.6, label="NS 2 (%.2f M$_\\odot$)" % (par["m2"] * par["M_total_solar"]))
-ns1, = ax.plot([], [], [], "o", color="tab:red", markersize=12)
-ns2, = ax.plot([], [], [], "o", color="tab:blue", markersize=12)
-fl1 = [ax.plot([], [], [], lw=0.7, color="darkorange", alpha=0.8)[0] for _ in tmpl1]
-fl2 = [ax.plot([], [], [], lw=0.7, color="teal", alpha=0.8)[0] for _ in tmpl2]
+traj1, = ax.plot([], [], [], lw=0.8, color="#ff6b6b", alpha=0.7, label="NS 1 (%.2f M$_\\odot$)" % (par["m1"] * par["M_total_solar"]))
+traj2, = ax.plot([], [], [], lw=0.8, color="#6bb8ff", alpha=0.7, label="NS 2 (%.2f M$_\\odot$)" % (par["m2"] * par["M_total_solar"]))
+ns1, = ax.plot([], [], [], "o", color="#ff8c66", markersize=12, markeredgecolor="#ffe0d0", markeredgewidth=1.5)
+ns2, = ax.plot([], [], [], "o", color="#7fc8ff", markersize=12, markeredgecolor="#e0f2ff", markeredgewidth=1.5)
+fl1 = [ax.plot([], [], [], lw=0.7, color="#ffb347", alpha=0.75)[0] for _ in tmpl1]
+fl2 = [ax.plot([], [], [], lw=0.7, color="#40e0d0", alpha=0.75)[0] for _ in tmpl2]
 fl1[0].set_label("B field lines NS 1"); fl2[0].set_label("B field lines NS 2")
-ax.plot([], [], [], color="k", label="spin axis")
+ax.plot([], [], [], color="white", label="spin axis")
 ax.plot([], [], [], color="magenta", label="magnetic axis")
 info = ax.text2D(0.0, 0.02, "", transform=ax.transAxes, family="monospace", fontsize=9, va="bottom")
-ax.legend(loc="upper right", fontsize=8)
+ax.legend(loc="upper right", fontsize=8, facecolor=(0, 0, 0, 0.5), edgecolor=(1, 1, 1, 0.2))
 
 arrows = []
 
@@ -143,7 +193,7 @@ def drawframe(f):
         a.remove()
     arrows = []
     for X, S, MH in ((X1, S1, MH1), (X2, S2, MH2)):
-        arrows.append(ax.quiver(*X[i], *S[i], color="k", length=ARROW_LEN, normalize=True))
+        arrows.append(ax.quiver(*X[i], *S[i], color="white", length=ARROW_LEN, normalize=True))
         arrows.append(ax.quiver(*X[i], *MH[i], color="magenta", length=ARROW_LEN, normalize=True))
 
     # Physical info
