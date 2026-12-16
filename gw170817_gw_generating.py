@@ -16,12 +16,14 @@ AMPLITUDE is the leading (Newtonian, quadrupole) order (a "restricted" waveform)
 but without the Newtonian time-to-coalescence formula: here it follows the real orbit up to contact.
 Orbital-plane precession (spin-orbit, magnetic torques) enters through the geometry automatically.
 
-Usage:  python gw170817_gw_generating.py [gw170817_orbit.csv] [comparison.csv]
+Usage:  python gw170817_gw_generating.py [gw170817_orbit.csv] [comparison.csv] [--save-plots DIR]
     the optional second file (e.g. a run with tides switched off:  ./gw170817_magnetic 1e12 pp.csv 0)
     is overlaid, both aligned at contact, to show the tidal dephasing.
+    --save-plots DIR writes the figures as DIR/gw170817_waveform.png and DIR/gw170817_waveform_zoom.png
+    instead of opening windows.
 """
+import argparse
 import os
-import sys
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -34,9 +36,16 @@ mpl.rcParams["agg.path.chunksize"] = 100000
 # ----------------------------------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------------------------------
-FILE = sys.argv[1] if len(sys.argv) > 1 else "gw170817_orbit.csv"
-COMPARE = sys.argv[2] if len(sys.argv) > 2 else None
-COMPARE_LABEL = os.path.basename(COMPARE) if COMPARE else None
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("file", nargs="?", default="gw170817_orbit.csv")
+ap.add_argument("compare", nargs="?", default=None)
+ap.add_argument("--compare-label", default=None, help="legend label of the comparison run (default: its file name)")
+ap.add_argument("--save-plots", metavar="DIR", default=None, help="save the figures as PNGs in DIR")
+args = ap.parse_args()
+
+FILE = args.file
+COMPARE = args.compare
+COMPARE_LABEL = args.compare_label or (os.path.basename(COMPARE) if COMPARE else None)
 
 D_MPC = 40.0            # distance to NGC 4993 (GW170817 host galaxy), Mpc
 IOTA_DEG = 151.0        # inclination (LVC + EM counterpart: theta_JN ~ 151 deg; > 90 deg -> L points away from us)
@@ -178,19 +187,22 @@ ax.set_ylabel("Strain", fontsize=18)
 ax.set_title(f"GW170817-like waveform, D = {D_MPC:.0f} Mpc, $\\iota$ = {IOTA_DEG:.0f}°", fontsize=16)
 ax.legend(fontsize=15, loc="upper left"); tau_axis(ax, W["tau"][0])
 fig.tight_layout()
+fig_full = fig
 
 # Zoom into the last ZOOM_S seconds, with the comparison run (tidal dephasing) if given
 fig, ax = plt.subplots(figsize=(12, 5))
 m = W["tau"] <= ZOOM_S
 ax.plot(W["tau"][m], W["h_plus"][m], color="darkblue", lw=2, label=r"$h_+$")
-ax.plot(W["tau"][m], W["h_cross"][m], color="red", lw=2, alpha=0.8, label=r"$h_\times$")
-if C is not None:
+if C is None:
+    ax.plot(W["tau"][m], W["h_cross"][m], color="red", lw=2, alpha=0.8, label=r"$h_\times$")
+else:                                                   # h_x left out so the h_+ dephasing stays readable
     mc = C["tau"] <= ZOOM_S
     ax.plot(C["tau"][mc], C["h_plus"][mc], color="tab:orange", lw=1.5, ls="--", label=r"$h_+$ " + COMPARE_LABEL)
 ax.set_ylabel("Strain", fontsize=18)
 ax.set_title(f"Last {ZOOM_S * 1e3:.0f} ms before contact", fontsize=16)
 ax.legend(fontsize=15, loc="upper left"); tau_axis(ax, ZOOM_S)
 fig.tight_layout()
+fig_zoom = fig
 
 # ----------------------------------------------------------------------------------------------
 # Optional export on a uniform time grid (e.g. for matched filtering / FFTs)
@@ -202,4 +214,10 @@ if EXPORT_AS:
                header=f"D_Mpc={D_MPC} iota_deg={IOTA_DEG} fs={FS_EXPORT}\ntau_s,t_s,h_plus,h_cross")
     print(f"waveform written to {EXPORT_AS} ({len(ts)} samples at {FS_EXPORT} Hz)")
 
-plt.show()
+if args.save_plots:
+    os.makedirs(args.save_plots, exist_ok=True)
+    for fig, name in ((fig_full, "gw170817_waveform.png"), (fig_zoom, "gw170817_waveform_zoom.png")):
+        fig.savefig(os.path.join(args.save_plots, name), dpi=110)
+        print(f"saved {os.path.join(args.save_plots, name)}")
+else:
+    plt.show()

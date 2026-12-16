@@ -6,12 +6,23 @@ Simulation and 3D animation of a GW170817-like binary neutron star inspiral, tog
 
 *The final 10 orbits before contact. Click for the full inspiral video ([media/gw170817.mp4](media/gw170817.mp4)).*
 
+## Gravitational-wave signal
+
+The strain h₊, h× seen by an observer at D = 40 Mpc and inclination ι = 151° (the values for GW170817). It is computed with the quadrupole formula on the simulated orbit, from f_GW ≈ 145 Hz until the stars touch at ≈ 1.6 kHz: 0.85 s and about 189 GW cycles.
+
+![GW170817-like waveform, h_plus and h_cross](media/gw170817_waveform.png)
+
+The last 100 ms, compared with the same binary without tides (Λ₁ = Λ₂ = 0). With both signals lined up at contact, tidal attraction makes the real stars plunge slightly faster, so the two drift out of phase: over the final 0.1 s the tidal signal has 45.8 GW cycles against 46.1 without tides, a lag of about a third of a cycle.
+
+![Last 100 ms: h_plus with and without tides](media/gw170817_waveform_zoom.png)
+
 ## Files
 
 | File | Contents |
 |---|---|
 | `gw170817_magnetic.cpp` | BNS simulation: 3PN effective-one-body dynamics with resummed tides (Bini–Damour–Faye), 3.5PN + 1PN-tidal GW flux, leading spin–orbit coupling, and magnetic dipole–dipole forces and torques. The harmonic-gauge 3.5PN equations of motion are kept as an option (`USE_EOB = false`). The references and checks are in the file header. |
 | `gw170817_plotting.py` | 3D animation: trajectories, spin and magnetic axes, and co-rotating dipole field lines. |
+| `gw170817_gw_generating.py` | Waveform h₊, h× from the simulated orbit (quadrupole formula), with an optional comparison run. |
 | `3_5PN_animation.cpp`, `cpp_plotting_interface.py` | BBH 3.5PN simulation (C++) and its plotter. |
 | `3_5PN_animation.py`, `2PN_animation.py`, `3_5PN_gw_generating.py` | Python BBH simulations and GW generation. |
 
@@ -29,6 +40,14 @@ To save the animation instead of opening a window:
 python gw170817_plotting.py --save media/gw170817.mp4            # full inspiral video (needs ffmpeg)
 python gw170817_plotting.py --save media/gw170817_preview.gif \
        --frames 320 --fps 20 --dpi 60 --last-orbits 10           # short GIF of the final orbits
+```
+
+To make the waveform plots:
+
+```bash
+./gw170817_magnetic 1e12 pp.csv 0                                 # point-particle run (no tides) for comparison
+python gw170817_gw_generating.py gw170817_orbit.csv pp.csv \
+       --compare-label "(no tides)" --save-plots media            # omit --save-plots to open windows
 ```
 
 - `B_surface_gauss`: surface magnetic field of both stars. The default is 1e12 G; try 1e17 to see a measurable magnetic effect.
