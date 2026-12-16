@@ -5,9 +5,12 @@ Model: 3PN EOB dynamics with resummed (2PN) tides, 3.5PN + 1PN-tidal flux + magn
 Shows: trajectories, spin axes, magnetic axes and dipole magnetic field lines of both neutron stars
 (the field lines co-rotate with each star and follow the spin precession).
 
-Usage:  python gw170817_plotting.py [gw170817_orbit.csv]
+Usage:  python gw170817_plotting.py [gw170817_orbit.csv]                       # interactive window
+        python gw170817_plotting.py --save media/gw170817.mp4                  # render a video (needs ffmpeg)
+        python gw170817_plotting.py --save media/gw170817_preview.gif \
+               --frames 320 --fps 20 --dpi 60 --last-orbits 10                 # short GIF of the final orbits
 """
-import sys
+import argparse
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
@@ -16,14 +19,23 @@ from matplotlib.animation import FuncAnimation
 # ----------------------------------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------------------------------
-FILE = sys.argv[1] if len(sys.argv) > 1 else "gw170817_orbit.csv"
-NUM_FRAMES = 3000                   # frames are spaced uniformly in ORBITAL PHASE -> same smoothness for every orbit
-FPS = 60
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("file", nargs="?", default="gw170817_orbit.csv")
+ap.add_argument("--save", metavar="OUT", help="write the animation to OUT (.mp4 needs ffmpeg, .gif uses Pillow)")
+ap.add_argument("--frames", type=int, default=3000, help="number of frames (default 3000)")
+ap.add_argument("--fps", type=int, default=60, help="frames per second (default 60)")
+ap.add_argument("--dpi", type=int, default=120, help="resolution of the saved file (default 120)")
+ap.add_argument("--last-orbits", type=float, default=None, help="animate only the final N orbits")
+args = ap.parse_args()
+
+FILE = args.file
+NUM_FRAMES = args.frames            # frames are spaced uniformly in ORBITAL PHASE -> same smoothness for every orbit
+FPS = args.fps
 TRAIL_ORBITS = 3                    # length of the trajectory trail in orbits (None = full trajectory)
 FIELD_SHELLS = (1.4, 2.2, 3.2)      # field line apex distances in units of the stellar radius
 N_AZIMUTH = 4                       # field lines per shell (azimuths around the magnetic axis)
 ARROW_LEN = 6.0                     # length of spin / magnetic axis arrows (M)
-SAVE_AS = None                      # e.g. "gw170817.mp4" (needs ffmpeg) or "gw170817.gif"
+SAVE_AS = args.save
 
 
 # ----------------------------------------------------------------------------------------------
@@ -56,7 +68,8 @@ T0 = par["time_unit_s"]
 L0_km = par["length_unit_km"]
 
 # Frame indices: uniform in orbital phase
-frame_idx = np.searchsorted(phi, np.linspace(phi[0], phi[-1], NUM_FRAMES)).clip(0, len(t) - 1)
+phi_start = phi[0] if args.last_orbits is None else max(phi[0], phi[-1] - 2 * np.pi * args.last_orbits)
+frame_idx = np.searchsorted(phi, np.linspace(phi_start, phi[-1], NUM_FRAMES)).clip(0, len(t) - 1)
 
 # ----------------------------------------------------------------------------------------------
 # Dipole field line template (in the frame where the magnetic axis is z):  r = L sin^2(theta)
@@ -216,6 +229,27 @@ def drawframe(f):
 anim = FuncAnimation(fig, drawframe, frames=NUM_FRAMES, interval=1000 // FPS, repeat=False)
 
 if SAVE_AS:
-    anim.save(SAVE_AS, fps=FPS, dpi=120)
+    import os
+    os.makedirs(os.path.dirname(SAVE_AS) or ".", exist_ok=True)
+    progress = lambda k, n: print(f"\rframe {k + 1}/{n}", end="", flush=True)
+    if SAVE_AS.endswith(".gif"):
+        import shutil, subprocess, tempfile
+        if shutil.which("ffmpeg"):
+            # Render lossless frames, then encode with a 64-colour palette: ~10x smaller than Pillow's GIF,
+            # which wastes most of its bytes on dithering the starfield.
+            with tempfile.TemporaryDirectory() as tmp:
+                raw, pal = os.path.join(tmp, "raw.mkv"), os.path.join(tmp, "pal.png")
+                anim.save(raw, writer="ffmpeg", fps=FPS, dpi=args.dpi, progress_callback=progress,
+                          extra_args=["-vcodec", "ffv1"])
+                ff = ["ffmpeg", "-loglevel", "error", "-y", "-i", raw]
+                subprocess.run(ff + ["-vf", "palettegen=max_colors=64:stats_mode=diff", pal], check=True)
+                subprocess.run(ff + ["-i", pal, "-lavfi", "paletteuse=dither=none:diff_mode=rectangle", SAVE_AS],
+                               check=True)
+        else:
+            anim.save(SAVE_AS, writer="pillow", fps=FPS, dpi=args.dpi, progress_callback=progress)
+    else:
+        anim.save(SAVE_AS, writer="ffmpeg", fps=FPS, dpi=args.dpi, progress_callback=progress,
+                  extra_args=["-vcodec", "libx264", "-pix_fmt", "yuv420p", "-crf", "23"])
+    print(f"\nsaved {SAVE_AS}")
 else:
     plt.show()

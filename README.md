@@ -2,6 +2,10 @@
 
 Simulation and 3D animation of a GW170817-like binary neutron star inspiral, together with the earlier binary black hole (BBH) post-Newtonian animations.
 
+[![GW170817 inspiral: final 10 orbits](media/gw170817_preview.gif)](media/gw170817.mp4)
+
+*The final 10 orbits before contact. Click for the full inspiral video ([media/gw170817.mp4](media/gw170817.mp4)).*
+
 ## Files
 
 | File | Contents |
@@ -17,6 +21,14 @@ Simulation and 3D animation of a GW170817-like binary neutron star inspiral, tog
 g++ -O3 -std=c++17 -o gw170817_magnetic gw170817_magnetic.cpp
 ./gw170817_magnetic [B_surface_gauss] [output.csv] [tidal_scale]   # defaults: 1e12 gw170817_orbit.csv 1
 python gw170817_plotting.py [gw170817_orbit.csv]
+```
+
+To save the animation instead of opening a window:
+
+```bash
+python gw170817_plotting.py --save media/gw170817.mp4            # full inspiral video (needs ffmpeg)
+python gw170817_plotting.py --save media/gw170817_preview.gif \
+       --frames 320 --fps 20 --dpi 60 --last-orbits 10           # short GIF of the final orbits
 ```
 
 - `B_surface_gauss`: surface magnetic field of both stars. The default is 1e12 G; try 1e17 to see a measurable magnetic effect.

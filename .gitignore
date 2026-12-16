@@ -9,3 +9,6 @@ gw170817_magnetic
 *.gif
 __pycache__/
 .DS_Store
+# rendered animations kept in the repo
+!media/*.mp4
+!media/*.gif
