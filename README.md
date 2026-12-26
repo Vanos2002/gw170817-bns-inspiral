@@ -16,6 +16,10 @@ The last 100 ms, compared with the same binary without tides (Λ₁ = Λ₂ = 0)
 
 ![Last 100 ms: h_plus with and without tides](media/gw170817_waveform_zoom.png)
 
+## Equations
+
+All the equations in `gw170817_magnetic.cpp`, with explanations: [docs/gw170817_magnetic_equations.pdf](docs/gw170817_magnetic_equations.pdf) ([LaTeX source](docs/gw170817_magnetic_equations.tex)).
+
 ## Files
 
 | File | Contents |

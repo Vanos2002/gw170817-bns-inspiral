@@ -1,0 +1,569 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+\usepackage{parskip}
+\usepackage{microtype}
+
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\n}{\vect{n}}
+\newcommand{\x}{\vect{x}}
+\newcommand{\p}{\vect{p}}
+\newcommand{\vv}{\vect{v}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\rd}{\dot r}
+\allowdisplaybreaks
+
+\title{Equations of \texttt{gw170817\_magnetic.cpp}\\[4pt]
+\large A GW170817-like binary neutron star inspiral:\\
+EOB dynamics with resummed tides, 3.5PN flux, spin--orbit coupling and magnetic dipoles}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document lists every equation the simulation integrates, in the order the code evaluates them, with a short
+explanation of where each comes from and what it does. The default model (\code{USE\_EOB = true}) is an
+effective-one-body (EOB) Hamiltonian with tides resummed into the radial potential, driven by the 3.5PN + 1PN-tidal
+gravitational-wave flux and perturbed by Newtonian magnetic dipole--dipole forces and torques. The alternative
+harmonic-gauge post-Newtonian (PN) equations of motion (\code{USE\_EOB = false}) are given in
+Section~\ref{sec:harmonic}. Each block names the C++ function that implements it.
+\end{abstract}
+
+\tableofcontents
+
+%=====================================================================================================
+\section{Units and conventions}
+%=====================================================================================================
+The code uses geometrized Gaussian units, $G = c = 1$, and measures every length and time in units of the total mass
+$M = m_1 + m_2$:
+\begin{equation}
+  L_0 = \frac{G M}{c^2} = 4.031\ \text{km}, \qquad
+  T_0 = \frac{L_0}{c} = 1.345\times10^{-5}\ \text{s}
+  \qquad (M = 2.73\,M_\odot),
+\end{equation}
+so that $M = 1$ in code units. The mass ratios used throughout are
+\begin{equation}
+  X_A = \frac{m_A}{M}, \qquad
+  \mu = \frac{m_1 m_2}{M}, \qquad
+  \nu = \frac{\mu}{M} = X_1 X_2 ,
+\end{equation}
+where $\mu$ is the reduced mass and $\nu$ the symmetric mass ratio ($\nu = 0.2488$ here). $A, B \in \{1, 2\}$ label
+the stars, with $B$ the companion of $A$. Two symbols do double duty, as in the literature: $\chi_1, \chi_2$ (with
+an index) are the dimensionless spins, while a bare $\chi$ in the tidal formulas is the mass fraction $X_A$; and
+$A(u)$ is the EOB potential, while a sub- or superscript $A$ is a star label.
+
+\paragraph{Relative orbit.} All the dynamics is written for the relative separation
+\begin{equation}
+  \x = \x_1 - \x_2, \qquad r = |\x|, \qquad \n = \x/r, \qquad \vv = \dot\x, \qquad \rd = \n\cdot\vv,
+  \qquad u = \frac{M}{r},
+\end{equation}
+in the centre-of-mass frame. The positions of the two stars, written to the output file, follow from
+\begin{equation}
+  \x_1 = \frac{m_2}{M}\,\x, \qquad \x_2 = -\frac{m_1}{M}\,\x .
+\end{equation}
+
+\paragraph{Magnetic field.} In Gaussian units a magnetic field has the dimension of $\sqrt{\text{energy density}}$;
+with $G = c = 1$ it becomes an inverse length. The conversion used for the input surface field $B$ (in gauss) is
+\begin{equation}
+  B_\text{code} = B\,[\text{G}] \times \frac{\sqrt{G}}{c^2} \times L_0 ,
+\end{equation}
+and the dipole moment of a uniformly magnetised sphere with polar surface field $B_A$ and radius $R_A$ is
+\begin{equation}
+  \mu_A = \tfrac12 B_A R_A^3 .
+\end{equation}
+
+%=====================================================================================================
+\section{Physical parameters}
+%=====================================================================================================
+\begin{center}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Value & Source / note \\
+\midrule
+Masses $m_1, m_2$ & $1.46,\ 1.27\,M_\odot$ & LVC, PRX 9, 011001 (2019), low-spin prior \\
+Radii $R_1 = R_2$ & $11.9$ km $= 2.952\,M$ & LVC, PRL 121, 161101 (2018) \\
+Tidal deformabilities $\Lambda_1, \Lambda_2$ & $150,\ 340$ & from $\Lambda(1.4\,M_\odot) = 190$, $\Lambda \propto m^{-6}$ \\
+Combined $\tilde\Lambda$ & $227.3$ & Eq.~\eqref{eq:lambdatilde} \\
+Dimensionless spins $\chi_1, \chi_2$ & $0.02,\ 0.02$ & low-spin prior $|\chi| < 0.05$ \\
+Spin axes $\hat{\vect s}_1, \hat{\vect s}_2$ & $(0.3, 0, 1),\ (-0.2, 0.3, 1)$ & normalised in the code \\
+Surface fields $B_1 = B_2$ & $10^{12}$ G (default) & not measured; command-line argument \\
+Magnetic obliquities $\alpha_1, \alpha_2$ & $30^\circ,\ 60^\circ$ & angle between magnetic and spin axis \\
+Moment of inertia & $I_A = k\,m_A R_A^2$, $k = 0.35$ & Lattimer \& Schutz (2005) \\
+Initial separation $r_0$ & $30\,M = 120.9$ km & $f_\text{GW} \approx 145$ Hz \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The third command-line argument, \code{tidal\_scale}, multiplies both $\Lambda_A$ (0 gives point particles). The
+dimensionful deformabilities used by the PN formulas are $\lambda_A = \Lambda_A m_A^5$.
+
+%=====================================================================================================
+\section{Effective-one-body dynamics (default)}
+\label{sec:eob}
+%=====================================================================================================
+The EOB approach (Buonanno \& Damour 1999; Damour, Jaranowski \& Sch\"afer 2000) maps the two-body problem onto a
+single particle of mass $\mu$ moving in a deformed Schwarzschild metric. The state vector holds the EOB relative
+position $\x$ and the relative momentum per unit reduced mass $\p$ (split between the stars as
+$\p_1 = (m_2/M)\p$, $\p_2 = -(m_1/M)\p$, like the positions).
+
+\subsection{Hamiltonian}
+\label{sec:H}
+The real Hamiltonian $H$ and the effective Hamiltonian $H_\text{eff}$ are
+\begin{align}
+  \frac{H}{M} &= \sqrt{1 + 2\nu\left(\frac{H_\text{eff}}{\mu} - 1\right)}, \label{eq:Hreal}\\
+  \frac{H_\text{eff}}{\mu} &= \sqrt{A(u)\,W}, \qquad
+  W = 1 + p^2 + \left(\frac{A}{D} - 1\right)p_r^2 + z_3\,u^2 p_r^4,
+  \qquad z_3 = 2\nu(4 - 3\nu), \label{eq:Heff}
+\end{align}
+with $p_r = \n\cdot\p$. The first relation is the EOB energy map: it turns the energy of the effective particle into
+the energy of the real binary. The term $z_3 u^2 p_r^4$ is the non-geodesic 3PN correction.
+
+{\raggedleft \code{eob\_orbital()}\par}
+
+\subsection{Radial potentials $A(u)$ and $D(u)$}
+In 3PN Taylor-expanded form,
+\begin{align}
+  A(u) &= 1 - 2u + 2\nu u^3 + a_4\,\nu u^4 + A_\text{tidal}(u),
+  \qquad a_4 = \frac{94}{3} - \frac{41\pi^2}{32}, \label{eq:A}\\
+  D(u) &= 1 - 6\nu u^2 + 2(3\nu - 26)\,\nu u^3 . \label{eq:D}
+\end{align}
+For $\nu \to 0$, $A$ reduces to the Schwarzschild $1 - 2u$; the $\nu$-dependent terms carry the finite-mass-ratio
+corrections. $D$ multiplies the radial part of the metric.
+
+{\raggedleft \code{eob\_potentials()}\par}
+
+\subsection{Resummed tides}
+\label{sec:eobtides}
+Tides enter as an attractive correction to $A(u)$ (Bini, Damour \& Faye, PRD 85, 124034, 2012):
+\begin{align}
+  A_\text{tidal}(u) &= -\sum_{A=1,2} \kappa_A\, u^6 \left(1 + \alpha_1^{(A)} u + \alpha_2^{(A)} u^2\right), \label{eq:Atidal}\\
+  \kappa_A &= 2k_2^{(A)} \frac{m_B}{m_A}\left(\frac{R_A}{M}\right)^5 = 3\,X_B X_A^4\,\Lambda_A, \\
+  \alpha_1^{(A)} &= \frac52 X_A, \qquad
+  \alpha_2^{(A)} = \frac{337}{28}X_A^2 + \frac18 X_A + 3 .
+\end{align}
+$k_2$ is the quadrupolar Love number and $\Lambda_A = \tfrac23 k_2^{(A)} (R_A/m_A)^5$. The coefficient
+$\alpha_1$ is the 1PN tidal correction, and $\alpha_2$ the 2PN one (switch \code{EOB\_TIDAL\_2PN}; $\alpha_2 = 85/14$
+for equal masses).
+
+These tides are ``resummed'': instead of a PN-expanded tidal force they sit inside the pole-free potential $A(u)$,
+which is how current binary-neutron-star waveform models (TEOBResumS, SEOBNR\_T) treat them. According to the
+source header, it was checked numerically that the circular-orbit binding energy reproduces Blanchet's 3PN $E(x)$ and the 1PN tidal $E(x)$ of Vines \emph{et al.}
+
+The derivatives with respect to $u$ needed for the equations of motion are
+\begin{align}
+  A'(u) &= -2 + 6\nu u^2 + 4a_4\nu u^3 - \sum_A \kappa_A\left(6u^5 + 7\alpha_1^{(A)} u^6 + 8\alpha_2^{(A)} u^7\right),\\
+  D'(u) &= -12\nu u + 6(3\nu - 26)\,\nu u^2 .
+\end{align}
+
+\subsection{Hamilton's equations}
+\label{sec:hamilton}
+Per unit reduced mass, the orbital equations are $\dot\x = \partial(H/\mu)/\partial\p$ and
+$\dot\p = -\partial(H/\mu)/\partial\x$. Define the dimensionless energies $\hat H_\text{eff} = H_\text{eff}/\mu$ and
+$\hat H = H/M$. Equations~\eqref{eq:Hreal}--\eqref{eq:Heff} give
+$\partial(H/\mu)/\partial(AW) = 1/(2\hat H_\text{eff}\hat H)$, so
+\begin{align}
+  \dot\x &= \frac{A}{2\hat H_\text{eff}\hat H}\left(2\p + \frac{\partial W}{\partial p_r}\,\n\right), \\
+  \dot\p &= -\frac{1}{2\hat H_\text{eff}\hat H}\left[-\frac{u^2}{M}\left(A' W + A\,\frac{\partial W}{\partial u}\right)\n
+           + \frac{A}{r}\frac{\partial W}{\partial p_r}\,\bigl(\p - p_r\n\bigr)\right],
+\end{align}
+where
+\begin{equation}
+  \frac{\partial W}{\partial p_r} = 2\left(\frac{A}{D} - 1\right)p_r + 4z_3 u^2 p_r^3, \qquad
+  \frac{\partial W}{\partial u} = p_r^2\left(\frac{A}{D}\right)' + 2z_3\,u\,p_r^4 ,
+\end{equation}
+and $(A/D)' = (A'D - AD')/D^2$. The factor $\p - p_r\n$ comes from $\partial p_r/\partial\x = (\p - p_r\n)/r$.
+
+{\raggedleft \code{eob\_orbital()}\par}
+
+\subsection{Spin--orbit coupling}
+\label{sec:eobso}
+The spins $\vect S_A$ (in units of $M^2$) couple to the orbit through the leading-order (1.5PN) spin--orbit Hamiltonian
+\begin{equation}
+  \frac{H_\text{SO}}{\mu} = \frac{1}{r^3}\,(\x\times\p)\cdot\vect S_\text{eff}, \qquad
+  \vect S_\text{eff} = 2\vect S + \frac32\vect S^*,
+  \label{eq:HSO}
+\end{equation}
+with
+\begin{equation}
+  \vect S = \vect S_1 + \vect S_2, \qquad \vect S^* = \frac{m_2}{m_1}\vect S_1 + \frac{m_1}{m_2}\vect S_2 .
+\end{equation}
+Its contributions to Hamilton's equations are added to those of Section~\ref{sec:hamilton}:
+\begin{equation}
+  \dot\x \mathrel{+}= \frac{\vect S_\text{eff}\times\x}{r^3}, \qquad
+  \dot\p \mathrel{+}= -\frac{\p\times\vect S_\text{eff}}{r^3} + \frac{3\,(\vect L\cdot\vect S_\text{eff})}{r^4}\,\n,
+  \qquad \vect L = \x\times\p .
+\end{equation}
+The same Hamiltonian makes each spin precess about the orbital angular momentum:
+\begin{equation}
+  \dot{\vect S}_A = \frac{\mu}{r^3}\left(2 + \frac32\frac{m_B}{m_A}\right)(\x\times\p)\times\vect S_A
+  \;+\; \vect\tau_A ,
+  \label{eq:spinprec}
+\end{equation}
+where $\vect\tau_A$ is the magnetic torque of Section~\ref{sec:magnetic}.
+
+{\raggedleft \code{derivatives\_eob()}\par}
+
+\subsection{Radiation reaction}
+\label{sec:eobrr}
+Gravitational-wave emission is added as a dissipative force along $\p$, normalised by angular-momentum balance: on a
+quasi-circular orbit $dJ/dt = -\mathcal F/\Omega$, so
+\begin{equation}
+  \dot\p \mathrel{+}= -\frac{\mathcal F/\mu}{\Omega\,|\x\times\p|}\,\p ,
+  \qquad \Omega = \frac{|\x\times\dot\x|}{r^2}, \qquad x = (M\Omega)^{2/3},
+  \label{eq:eobrr}
+\end{equation}
+where $\mathcal F(x)$ is the GW energy flux of Section~\ref{sec:flux} and $x$ the gauge-invariant PN parameter.
+
+{\raggedleft \code{derivatives\_eob()}\par}
+
+\subsection{Initial data}
+The binary starts at $r_0 = 30M$ on a quasi-circular orbit. The angular momentum per unit reduced mass of a
+circular EOB orbit follows from $\partial H/\partial r = 0$:
+\begin{equation}
+  j^2(r) = -\frac{A'(u)}{\bigl(u^2 A(u)\bigr)'} = -\frac{A'}{2uA + u^2 A'} .
+\end{equation}
+A small inward radial momentum is added, so the orbit starts inspiralling smoothly instead of with residual
+eccentricity. It comes from the adiabatic decay of $j$:
+\begin{equation}
+  \rd = \frac{dj/dt}{dj/dr}, \qquad \frac{dj}{dt} = -\frac{\mathcal F/\mu}{\Omega}, \qquad
+  p_r = \rd\,\frac{\hat H_\text{eff}\hat H\,D}{A^2},
+\end{equation}
+with $dj/dr$ by central finite differences. The last relation inverts $\rd = \partial(H/\mu)/\partial p_r$ at leading
+order in $p_r$. Initially $\x = (r_0, 0, 0)$ and $\p = (p_r, j/r_0, 0)$.
+
+{\raggedleft \code{eob\_circular\_j()}, \code{main()}\par}
+
+%=====================================================================================================
+\section{Gravitational-wave energy flux}
+\label{sec:flux}
+%=====================================================================================================
+The EOB dynamics and the default (flux-balanced) harmonic option use the same flux, written in terms of $x = (M\Omega)^{2/3}$. It is the 3.5PN point-particle
+flux including the tail terms (Blanchet, \emph{Living Rev.\ Relativ.}), plus the 1PN tidal flux of Vines, Flanagan
+\& Hinderer (PRD 83, 084051, 2011, Eq.~(3.7)):
+\begin{equation}
+  \frac{\mathcal F}{\mu} = \frac{32}{5}\,\nu\,x^5\left[\mathcal F_\text{pp}(x)
+     + \sum_{A} \mathcal F_\text{tidal}^{(A)}(x)\right].
+  \label{eq:flux}
+\end{equation}
+The point-particle part is
+\begin{equation}
+\begin{aligned}
+  \mathcal F_\text{pp} = 1 &+ \left(-\frac{1247}{336} - \frac{35}{12}\nu\right)x + 4\pi x^{3/2}
+    + \left(-\frac{44711}{9072} + \frac{9271}{504}\nu + \frac{65}{18}\nu^2\right)x^2 \\
+  &+ \left(-\frac{8191}{672} - \frac{583}{24}\nu\right)\pi x^{5/2} \\
+  &+ \Biggl[\frac{6643739519}{69854400} + \frac{16}{3}\pi^2 - \frac{1712}{105}\gamma_E - \frac{856}{105}\ln(16x) \\
+  &\qquad + \left(-\frac{134543}{7776} + \frac{41}{48}\pi^2\right)\nu - \frac{94403}{3024}\nu^2 - \frac{775}{324}\nu^3\Biggr]x^3 \\
+  &+ \left(-\frac{16285}{504} + \frac{214745}{1728}\nu + \frac{193385}{3024}\nu^2\right)\pi x^{7/2},
+\end{aligned}
+\end{equation}
+with $\gamma_E = 0.5772\ldots$ Euler's constant. The half-integer powers ($x^{3/2}, x^{5/2}, x^{7/2}$) are the tails:
+the wave scattering off the curvature produced by the binary's own mass. The tidal part, for star $A$ with
+$\chi = X_A$ and $\hat\lambda_A = \lambda_A x^5/M^5$, is
+\begin{equation}
+  \mathcal F_\text{tidal}^{(A)} = \frac{6(3 - 2\chi)}{\chi}\,\hat\lambda_A
+  + \frac{-704 - 1803\chi + 4501\chi^2 - 2170\chi^3}{28\chi}\,x\,\hat\lambda_A .
+\end{equation}
+Its leading term is the Flanagan--Hinderer result: the tidally induced quadrupole adds to the orbital one and
+increases the emitted power.
+
+{\raggedleft \code{gw\_flux\_over\_mu()}\par}
+
+The tidal effect on the GW phase is governed mainly by the combination (Favata 2014)
+\begin{equation}
+  \tilde\Lambda = \frac{16}{13}\,\frac{(m_1 + 12m_2)\,m_1^4\Lambda_1 + (m_2 + 12m_1)\,m_2^4\Lambda_2}{M^5},
+  \label{eq:lambdatilde}
+\end{equation}
+which the code reports and writes to the output header.
+
+{\raggedleft \code{Lambda\_tilde()}\par}
+
+%=====================================================================================================
+\section{Magnetic dipole--dipole interaction}
+\label{sec:magnetic}
+%=====================================================================================================
+Each star carries a magnetic dipole $\vect\mu_A = \mu_A\hat{\vect m}_A$ that is rigidly attached to its crust. The
+interaction is Newtonian, in Gaussian units, with $\n = (\x_1 - \x_2)/r$ pointing from star 2 to star 1.
+
+\paragraph{Energy, force and field.}
+\begin{align}
+  U &= \frac{\vect\mu_1\cdot\vect\mu_2 - 3(\vect\mu_1\cdot\n)(\vect\mu_2\cdot\n)}{r^3}, \\
+  \vect F_1 &= -\nabla_{\x_1} U = \frac{3}{r^4}\Bigl[(\vect\mu_1\cdot\n)\,\vect\mu_2 + (\vect\mu_2\cdot\n)\,\vect\mu_1
+     + (\vect\mu_1\cdot\vect\mu_2)\,\n - 5(\vect\mu_1\cdot\n)(\vect\mu_2\cdot\n)\,\n\Bigr], \\
+  \vect B_B(\x_A) &= \frac{3\,\n_{BA}(\vect\mu_B\cdot\n_{BA}) - \vect\mu_B}{r^3}, \qquad
+  \n_{21} = \n,\ \ \n_{12} = -\n ,
+\end{align}
+where $\vect F_2 = -\vect F_1$ and $\n_{BA}$ is the unit vector from star $B$ to star $A$.
+
+{\raggedleft \code{dipole\_force\_on\_1()}, \code{dipole\_field()}, \code{dipole\_energy()}\par}
+
+\paragraph{Effect on the orbit.} Since $\vect F_2 = -\vect F_1$, the relative acceleration is
+$\vect F_1/m_1 - \vect F_2/m_2 = \vect F_1/\mu$. In EOB mode it is added to the momentum equation, and in harmonic
+mode to the acceleration:
+\begin{equation}
+  \dot\p \mathrel{+}= \frac{\vect F_1}{\mu} \quad\text{(EOB)}, \qquad
+  \vect a \mathrel{+}= \frac{\vect F_1}{\mu} \quad\text{(harmonic)} .
+\end{equation}
+
+\paragraph{Torques.} The field of each star twists the dipole of the other:
+\begin{equation}
+  \vect\tau_A = \vect\mu_A\times\vect B_B(\x_A),
+\end{equation}
+which enters the spin equation~\eqref{eq:spinprec}.
+
+\paragraph{Co-rotation of the magnetic axis.} The magnetic axis rotates with the star: about the spin axis with
+$\Omega_A = |\vect S_A|/I_A$, plus the rotation that carries the spin axis itself along as it precesses:
+\begin{equation}
+  \dot{\hat{\vect m}}_A = \vect\omega_A\times\hat{\vect m}_A, \qquad
+  \vect\omega_A = \hat{\vect s}_A\,\frac{|\vect S_A|}{I_A} + \frac{\hat{\vect s}_A\times\dot{\vect S}_A}{|\vect S_A|},
+  \qquad \hat{\vect s}_A = \frac{\vect S_A}{|\vect S_A|} .
+\end{equation}
+
+{\raggedleft \code{body\_angular\_velocity()}\par}
+
+\paragraph{Initial orientation.} The spins start as $\vect S_A = \chi_A m_A^2\,\hat{\vect s}_A$, and each magnetic
+axis is tilted from its spin axis by the obliquity $\alpha_A$:
+\begin{equation}
+  \hat{\vect m}_A = \cos\alpha_A\,\hat{\vect s}_A + \sin\alpha_A\,\hat{\vect e}_A, \qquad
+  \hat{\vect e}_A = \frac{\hat{\vect s}_A\times\vect e_\text{ref}}{|\hat{\vect s}_A\times\vect e_\text{ref}|},
+\end{equation}
+with $\vect e_\text{ref} = \hat{\vect x}$ (or $\hat{\vect y}$ if $\hat{\vect s}_A$ is nearly parallel to $\hat{\vect x}$).
+
+\paragraph{Size of the effect.} The code monitors $|U|/(m_1m_2/r)$. For $B = 10^{12}$ G it stays below
+$2\times10^{-13}$ during the whole inspiral, so the field is a passive passenger. According to the source header, fields of
+order $10^{17}$ G are needed for a measurable change in the orbit.
+
+%=====================================================================================================
+\section{Harmonic-gauge PN equations of motion (alternative)}
+\label{sec:harmonic}
+%=====================================================================================================
+With \code{USE\_EOB = false}, the state holds coordinate velocities and the relative acceleration is the sum of the
+terms below, all in harmonic coordinates. Here $\vv$ is the relative velocity and $\vect L = \x\times\vv$.
+\begin{equation}
+  \vect a = \vect a_\text{N} + \vect a_\text{1PN-3PN} + \vect a_\text{SO} + \vect a_\text{tidal}
+          + \vect a_\text{RR} + \vect a_\text{SO,RR} + \frac{\vect F_1}{\mu}.
+\end{equation}
+
+{\raggedleft \code{derivatives\_harmonic()}\par}
+
+\subsection{Point-particle conservative terms (1PN, 2PN, 3PN)}
+Following Blanchet, \emph{Living Rev.\ Relativ.}, Eqs.~(357)--(359), with the 3PN coefficients in ``modified
+harmonic'' coordinates, Eq.~(362), which contain no gauge logarithms:
+\begin{equation}
+  \vect a_\text{N} + \vect a_\text{1PN-3PN} = -\frac{M}{r^2}\Bigl[(1 + \mathcal A_1 + \mathcal A_2 + \mathcal A_3)\,\n
+      + (\mathcal B_1 + \mathcal B_2 + \mathcal B_3)\,\vv\Bigr].
+\end{equation}
+\begin{align}
+  \mathcal A_1 &= -\frac32\rd^2\nu + v^2 + 3\nu v^2 - u(4 + 2\nu), \qquad
+  \mathcal B_1 = -4\rd + 2\rd\nu, \\[4pt]
+  \mathcal A_2 &= \frac{15}{8}\rd^4\nu - \frac{45}{8}\rd^4\nu^2 - \frac92\rd^2\nu v^2 + 6\rd^2\nu^2 v^2
+     + 3\nu v^4 - 4\nu^2 v^4 \notag\\
+  &\quad + u\left(-2\rd^2 - 25\rd^2\nu - 2\rd^2\nu^2 - \frac{13}{2}\nu v^2 + 2\nu^2 v^2\right)
+     + u^2\left(9 + \frac{87}{4}\nu\right), \\
+  \mathcal B_2 &= \frac92\rd^3\nu + 3\rd^3\nu^2 - \frac{15}{2}\rd\nu v^2 - 2\rd\nu^2 v^2
+     + u\left(2\rd + \frac{41}{2}\rd\nu + 4\rd\nu^2\right), \\[4pt]
+  \mathcal A_3 &= -\frac{35}{16}\rd^6\nu + \frac{175}{16}\rd^6\nu^2 - \frac{175}{16}\rd^6\nu^3
+     + \frac{15}{2}\rd^4\nu v^2 - \frac{135}{4}\rd^4\nu^2 v^2 + \frac{255}{8}\rd^4\nu^3 v^2 \notag\\
+  &\quad - \frac{15}{2}\rd^2\nu v^4 + \frac{237}{8}\rd^2\nu^2 v^4 - \frac{45}{2}\rd^2\nu^3 v^4
+     + \frac{11}{4}\nu v^6 - \frac{49}{4}\nu^2 v^6 + 13\nu^3 v^6 \notag\\
+  &\quad + u\Bigl(79\rd^4\nu - \frac{69}{2}\rd^4\nu^2 - 30\rd^4\nu^3 - 121\rd^2\nu v^2 + 16\rd^2\nu^2 v^2 \notag\\
+  &\qquad\qquad + 20\rd^2\nu^3 v^2 + \frac{75}{4}\nu v^4 + 8\nu^2 v^4 - 10\nu^3 v^4\Bigr) \notag\\
+  &\quad + u^2\Bigl(\rd^2 + \frac{22717}{168}\rd^2\nu + \frac{11}{8}\rd^2\nu^2 - 7\rd^2\nu^3
+     + \frac{615}{64}\rd^2\nu\pi^2 - \frac{20827}{840}\nu v^2 + \nu^3 v^2 - \frac{123}{64}\nu\pi^2 v^2\Bigr) \notag\\
+  &\quad + u^3\left(-16 - \frac{1399}{12}\nu - \frac{71}{2}\nu^2 + \frac{41}{16}\nu\pi^2\right), \\
+  \mathcal B_3 &= -\frac{45}{8}\rd^5\nu + 15\rd^5\nu^2 + \frac{15}{4}\rd^5\nu^3
+     + 12\rd^3\nu v^2 - \frac{111}{4}\rd^3\nu^2 v^2 - 12\rd^3\nu^3 v^2 \notag\\
+  &\quad - \frac{65}{8}\rd\nu v^4 + 19\rd\nu^2 v^4 + 6\rd\nu^3 v^4 \notag\\
+  &\quad + u\left(\frac{329}{6}\rd^3\nu + \frac{59}{2}\rd^3\nu^2 + 18\rd^3\nu^3 - 15\rd\nu v^2 - 27\rd\nu^2 v^2
+     - 10\rd\nu^3 v^2\right) \notag\\
+  &\quad + u^2\left(-4\rd - \frac{5849}{840}\rd\nu + 25\rd\nu^2 + 8\rd\nu^3 - \frac{123}{32}\rd\nu\pi^2\right).
+\end{align}
+
+{\raggedleft \code{acceleration\_N()}, \code{acceleration\_pp\_conservative()}\par}
+
+\subsection{Spin--orbit acceleration (1.5PN)}
+With $\vect s = 4\vect S + 3\vect S^*$ (same $\vect S, \vect S^*$ as in Section~\ref{sec:eobso}),
+\begin{equation}
+  \vect a_\text{SO} = \frac{1}{r^3}\left[\frac{3}{2r}\,(\vect L\cdot\vect s)\,\n - \vv\times\vect s
+     + \frac32\,\rd\,\n\times\vect s\right].
+\end{equation}
+The spins precess as in Eq.~\eqref{eq:spinprec} with $\x\times\p \to \vect L = \x\times\vv$ and the prefactor
+$\nu M/r^3\,(2 + \tfrac32 m_B/m_A)$.
+
+{\raggedleft \code{acceleration\_SO()}\par}
+
+\subsection{Adiabatic tides through 1PN}
+\label{sec:harmtides}
+From Vines, Flanagan \& Hinderer (PRD 83, 084051, 2011), Eqs.~(2.5)--(2.6). For each deformable star $A$, with
+$\chi = X_A$ and $\chi_o = 1 - \chi$,
+\begin{align}
+  \vect a_\text{tidal}^{(A)} &= \frac{M}{r^2}\,\frac{\Lambda'_A}{r^5}\Bigl[\bigl(-6 + \zeta_1 v^2 + \zeta_2\rd^2
+     + \zeta_3\tfrac{M}{r}\bigr)\n + \zeta_4\,\rd\,\vv\Bigr], \qquad
+  \Lambda'_A = \frac32\,\frac{\chi_o}{\chi}\,\lambda_A, \\
+  \zeta_1 &= -3(2 - \chi)(1 + 6\chi), \qquad \zeta_2 = -24(1 - 6\chi + \chi^2), \notag\\
+  \zeta_3 &= 66 + 9\chi - 19\chi^2, \qquad \zeta_4 = 6(2 - \chi)(3 - 2\chi). \notag
+\end{align}
+The $-6$ term is the Newtonian tidal attraction $-6\Lambda'M/r^7$. \textbf{Sign correction:} the paper prints
+$\zeta_2 = +24(1 - 6\chi + \chi^2)$. Two independent checks require the opposite sign, which is what the code uses:
+energy conservation with the paper's own Eq.~(2.7), and the test-body limit (geodesic motion in Schwarzschild).
+
+{\raggedleft \code{acceleration\_tidal()}\par}
+
+\subsection{Radiation reaction}
+Two options, set by \code{RR\_FLUX\_BALANCED}.
+
+\paragraph{Flux-balanced (default).} A tangential drag
+\begin{equation}
+  \vect a_\text{RR} = -\frac{\mathcal F/\mu}{2v^2\,\partial E/\partial(v^2)}\,\vv
+  \label{eq:fluxbal}
+\end{equation}
+makes the conserved energy decrease at exactly the GW flux~\eqref{eq:flux} on quasi-circular orbits: for
+$\vect a_\text{RR} = -\beta\vv$, $\dot E = (\partial E/\partial v^2)\,2\vv\cdot\vect a_\text{RR}
+= -2\beta v^2\,\partial E/\partial v^2$, and setting this equal to $-\mathcal F/\mu$ gives $\beta$. The energy
+derivative at $\rd = 0$ is that of the harmonic 3PN energy per unit reduced mass, plus the tidal term of Vines
+\emph{et al.} Eq.~(2.7):
+\begin{equation}
+\begin{aligned}
+  \frac{\partial E}{\partial(v^2)} ={}& \frac12 + \left(\frac34 - \frac94\nu\right)v^2
+     + \left(\frac{15}{16} - \frac{105}{16}\nu + \frac{195}{16}\nu^2\right)v^4
+     + \left(\frac{35}{32} - \frac{413}{32}\nu + \frac{833}{16}\nu^2 - \frac{2261}{32}\nu^3\right)v^6 \\
+  &+ u\left[\frac32 + \frac12\nu + \left(\frac{21}{4} - \frac{23}{4}\nu - \frac{27}{4}\nu^2\right)v^2
+     + \left(\frac{165}{16} - \frac{645}{16}\nu + \frac{87}{4}\nu^2 + \frac{975}{16}\nu^3\right)v^4\right] \\
+  &+ u^2\left[\frac74 - \frac{55}{8}\nu + \frac12\nu^2
+     + \left(\frac{135}{8} - \frac{97}{4}\nu + \frac{203}{4}\nu^2 - \frac{27}{2}\nu^3\right)v^2\right] \\
+  &+ u^3\left[\frac54 - \frac{6747}{280}\nu + \frac{41}{64}\pi^2\nu - \frac{21}{4}\nu^2 + \frac12\nu^3\right]
+   + \sum_A \frac12\chi_o(5 + \chi)\,\frac32\frac{\chi_o}{\chi}\,\frac{\lambda_A}{M^5}\,u^6 .
+\end{aligned}
+\end{equation}
+This energy was built symbolically from the equations of motion and reproduces Blanchet's 3PN $E(x)$.
+
+{\raggedleft \code{energy\_dv2()}, \code{acceleration\_flux\_balanced\_RR()}\par}
+
+\paragraph{Harmonic 2.5PN + 3.5PN terms (for comparison).}
+\begin{equation}
+  \vect a_\text{RR} = -\frac{M}{r^2}\Bigl[(\mathcal A_{2.5} + \mathcal A_{3.5})\,\n
+     + (\mathcal B_{2.5} + \mathcal B_{3.5})\,\vv\Bigr] \times f_\text{tidal}(x),
+\end{equation}
+\begin{align}
+  \mathcal A_{2.5} &= \frac85\,u\nu\rd\left(-\frac{17}{3}u - 3v^2\right), \qquad
+  \mathcal B_{2.5} = \frac85\,u\nu\,(3u + v^2), \\
+  \mathcal A_{3.5} &= u\nu\rd\Bigl[u^2\Bigl(\frac{3956}{35} + \frac{184}{5}\nu\Bigr)
+     + uv^2\Bigl(\frac{692}{35} - \frac{724}{15}\nu\Bigr) + v^4\Bigl(\frac{366}{35} + 12\nu\Bigr) \notag\\
+  &\qquad\qquad + u\rd^2\Bigl(\frac{294}{5} + \frac{376}{5}\nu\Bigr) - v^2\rd^2(114 + 12\nu) + 112\rd^4\Bigr], \\
+  \mathcal B_{3.5} &= u\nu\Bigl[u^2\Bigl(-\frac{1060}{21} - \frac{104}{5}\nu\Bigr)
+     + uv^2\Bigl(\frac{164}{21} + \frac{148}{5}\nu\Bigr) + v^4\Bigl(-\frac{626}{35} - \frac{12}{5}\nu\Bigr) \notag\\
+  &\qquad\qquad + u\rd^2\Bigl(-\frac{82}{3} - \frac{848}{15}\nu\Bigr) + v^2\rd^2\Bigl(\frac{678}{5} + \frac{12}{5}\nu\Bigr)
+     - 120\rd^4\Bigr].
+\end{align}
+The tidal factor makes the quasi-circular flux of these terms equal to the 1PN tidal flux:
+\begin{gather}
+  f_\text{tidal}(x) = 1 + \sum_A \frac{\lambda_A}{M^5}\,x^5\,(k_5 + k_6 x), \\
+  k_5 = \frac{3(29 - 21\chi)}{4\chi}, \qquad
+  k_6 = -\frac{20580\chi^3 - 25536\chi^2 + 10731\chi - 12935}{448\chi}. \notag
+\end{gather}
+These terms contain no tails (those start at 4PN in the equations of motion), and their effective flux, truncated at
+1PN, is about 40\,\% too small near merger. Below $r \approx 7$--$9M$ the 3.5PN term outweighs the 2.5PN one and the
+orbit stops shrinking before contact. This is why the flux-balanced option is the default.
+
+{\raggedleft \code{acceleration\_pp\_RR()}, \code{tidal\_radiation\_factor()}\par}
+
+\subsection{3.5PN spin--orbit radiation reaction}
+From Will (2005), identical to the BBH code \code{3\_5PN\_animation.cpp}:
+\begin{equation}
+\begin{aligned}
+  \vect a_\text{SO,RR} = -\frac{\nu M}{5r^4}\Biggl\{
+   &\frac{\rd}{r}\Bigl[(120v^2 + 280\rd^2 + 453\tfrac{M}{r})(\vect L\cdot\vect S)
+       + (285v^2 - 245\rd^2 + 211\tfrac{M}{r})(\vect L\cdot\vect S^*)\Bigr]\n \\
+   &+ \frac1r\Bigl[(87v^2 - 675\rd^2 - \tfrac{901}{3}\tfrac{M}{r})(\vect L\cdot\vect S)
+       + 4(6v^2 - 75\rd^2 - 41\tfrac{M}{r})(\vect L\cdot\vect S^*)\Bigr]\vv \\
+   &- \frac{2\rd}{3}\bigl(48v^2 + 15\rd^2 + 364\tfrac{M}{r}\bigr)\,\vv\times\vect S
+    - \frac{\rd}{3}\bigl(375v^2 - 195\rd^2 + 640\tfrac{M}{r}\bigr)\,\vv\times\vect S^* \\
+   &+ \frac12\Bigl(31v^4 - 260v^2\rd^2 + 245\rd^4 - \tfrac{689}{3}v^2\tfrac{M}{r} + 537\rd^2\tfrac{M}{r}
+       + \tfrac43\tfrac{M^2}{r^2}\Bigr)\,\n\times\vect S \\
+   &- \frac12\Bigl(29v^4 - 40v^2\rd^2 - 245\rd^4 + 211v^2\tfrac{M}{r} - 1019\rd^2\tfrac{M}{r}
+       - 80\tfrac{M^2}{r^2}\Bigr)\,\n\times\vect S^* \Biggr\}.
+\end{aligned}
+\end{equation}
+
+{\raggedleft \code{acceleration\_3\_5PN\_SO()}\par}
+
+\subsection{Initial data}
+The tangential velocity is the circular velocity of the full model, found by iterating
+\begin{equation}
+  v_t^2 = -r_0\,(\n\cdot\vect a), \qquad v_t^{(0)} = \sqrt{M/r_0},
+\end{equation}
+and the radial velocity is the leading-order inspiral rate
+\begin{equation}
+  v_r = -\frac{64}{5}\,\nu\,\frac{M^3}{r_0^3}.
+\end{equation}
+A Newtonian circular velocity would give the PN orbit an eccentricity of about 0.1, while GW170817 was circular.
+
+%=====================================================================================================
+\section{Numerical integration}
+%=====================================================================================================
+The 24-component state $(\x_1, \vv_1\text{ or }\p_1, \x_2, \vv_2\text{ or }\p_2, \vect S_1, \vect S_2,
+\hat{\vect m}_1, \hat{\vect m}_2)$ is advanced with classical fourth-order Runge--Kutta and step doubling. Each step
+of length $\Delta t$ is compared with two steps of length $\Delta t/2$:
+\begin{equation}
+  \epsilon = \bigl\|\,y_{\Delta t} - y_{\Delta t/2 + \Delta t/2}\,\bigr\|, \qquad \text{tolerance } 10^{-14}.
+\end{equation}
+An accepted step keeps the two-half-step result, renormalises $\hat{\vect m}_A$ to unit length, and updates
+$\Delta t \leftarrow \Delta t\,\min\bigl(2,\ 0.9\,(\text{tol}/\epsilon)^{1/5}\bigr)$. A rejected step retries with
+$\Delta t \leftarrow \Delta t\,\max\bigl(0.1,\ 0.9\,(\text{tol}/\epsilon)^{1/4}\bigr)$.
+
+{\raggedleft \code{rk4\_step()}, \code{rk4\_adaptive\_step()}\par}
+
+The orbital phase written to the output is accumulated as $\phi \mathrel{+}= \Omega\,\Delta t$ with
+$\Omega = |\x\times\dot\x|/r^2$, so the GW phase is $2\phi$. The integration stops at contact,
+\begin{equation}
+  r \le R_1 + R_2 = 5.90\,M = 23.8\ \text{km}.
+\end{equation}
+In EOB mode the output file contains the coordinate velocities $\dot\x_A$ (not the momenta), obtained from
+Hamilton's equations.
+
+{\raggedleft \code{body\_velocities()}, \code{write\_row()}\par}
+
+%=====================================================================================================
+\section{Printed diagnostics}
+%=====================================================================================================
+These quantities are reported but do not feed back into the dynamics:
+\begin{align}
+  \frac{|U_\text{tidal}|}{U_\text{N}} &= \frac{\tfrac32\left(\lambda_1 m_2^2 + \lambda_2 m_1^2\right)/r^6}{m_1 m_2/r},
+  & \frac{|U_\text{mag}|}{U_\text{N}} &= \frac{|U|}{m_1 m_2/r}, \\
+  f_{\text{spin},A} &= \frac{\chi_A m_A^2}{2\pi I_A T_0},
+  & N_\text{orb} &= \frac{\phi}{2\pi}, \qquad N_\text{GW} = \frac{\phi}{\pi}.
+\end{align}
+
+{\raggedleft \code{tidal\_to\_newtonian\_ratio()}, \code{magnetic\_to\_newtonian\_ratio()}, \code{main()}\par}
+
+The source also defines \code{acceleration\_2\_5PN()}, a stand-alone 2.5PN radiation-reaction term equal to the
+$\mathcal A_{2.5}, \mathcal B_{2.5}$ part of Section~\ref{sec:harmonic}. It is never called.
+
+%=====================================================================================================
+\section{Results of the default run}
+%=====================================================================================================
+For the default parameters ($B = 10^{12}$ G, $\tilde\Lambda = 227.3$):
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & with tides & point particles (\code{tidal\_scale = 0}) \\
+\midrule
+GW frequency at start & \multicolumn{2}{c}{144.6 Hz} \\
+Duration to contact & 0.8503 s & 0.8511 s \\
+GW cycles & 189.3 & 189.9 \\
+GW frequency at contact & 1614.5 Hz & 1604.3 Hz \\
+GW cycles in the last 100 ms & 45.8 & 46.1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The tides make the binary merge slightly faster: the attractive $A_\text{tidal}$ changes the orbital energy, and the
+induced quadrupoles raise the flux at a given frequency. The total energy radiated before contact is nevertheless a
+little lower with tides (1.25\,\% of $Mc^2$ against 1.29\,\%). The largest magnetic-to-Newtonian energy ratio is
+$1.7\times10^{-13}$ with tides and $1.5\times10^{-13}$ without. The frequencies, cycle counts in the last 100 ms and
+radiated energies were computed from the simulation output, the latter with \code{gw170817\_gw\_generating.py}.
+
+\end{document}
