@@ -12,6 +12,12 @@ Simulation and 3D animation of a GW170817-like binary neutron star inspiral, tog
 
 *Preview; click for the full video of the final 8 orbits ([media/gw170817_spacetime.mp4](media/gw170817_spacetime.mp4)).* The sheet shows the gravitational potential of the two stars, a visual aid rather than an exact embedding of the metric, with the outgoing gravitational waves enlarged 10 times. The tidal stretching of the stars is the leading-order estimate, drawn to scale. The simulation ends at contact, so the merged remnant is not shown.
 
+### With magnetic fields and spins
+
+[![Magnetic fields and spins on curved spacetime](media/gw170817_spacetime_magnetic_preview.gif)](media/gw170817_spacetime_magnetic.mp4)
+
+*Preview; click for the full video ([media/gw170817_spacetime_magnetic.mp4](media/gw170817_spacetime_magnetic.mp4)).* White arrows are the spin axes, magenta arrows the magnetic axes (north), and the loops are the dipole field lines turning with each star. Each star's own dipole is drawn; the two fields are not combined. Arrow lengths and line density do not indicate strength.
+
 ## Gravitational-wave signal
 
 The strain h₊, h× seen by an observer at D = 40 Mpc and inclination ι = 151° (the values for GW170817). It is computed with the quadrupole formula on the simulated orbit, from f_GW ≈ 145 Hz until the stars touch at ≈ 1.6 kHz: 0.85 s and about 189 GW cycles.
