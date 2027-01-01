@@ -30,7 +30,7 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 from matplotlib.colors import LinearSegmentedColormap, to_rgb
 
-ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap = argparse.ArgumentParser(description=__import__("__main__").__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("file", nargs="?", default="gw170817_orbit.csv")
 ap.add_argument("--save", metavar="OUT", help="write the animation to OUT instead of opening a window")
 ap.add_argument("--orbits", type=float, default=8, help="show the final N orbits (default 8)")
@@ -152,7 +152,7 @@ def project(x, y, z):
     return (x * right[0] + y * right[1]) * scale, (x * up[0] + y * up[1] + z * up[2]) * scale
 
 
-fig.text(0.5, 0.95, "GW170817-like binary: the last orbits on curved spacetime", ha="center", fontsize=15)
+title = fig.text(0.5, 0.95, "GW170817-like binary: the last orbits on curved spacetime", ha="center", fontsize=15)
 info = fig.text(0.03, 0.05, "", family="monospace", fontsize=10, va="bottom")
 fig.text(0.97, 0.05, f"sheet: gravitational potential\nwaves enlarged ×{args.wave_gain:g}, "
          + ("stars' stretching to scale" if args.tide_gain == 1 else f"stretching ×{args.tide_gain:g}"),
@@ -235,7 +235,8 @@ def drawframe(k):
     return artists
 
 
-if __name__ == "__main__":
+def run(drawframe):
+    """Open the interactive window, or write the video if --save is given."""
     def frames_by_clock():
         """Interactive playback keeps the intended speed: frames are skipped if drawing cannot keep up."""
         start = clock.perf_counter()
@@ -262,3 +263,7 @@ if __name__ == "__main__":
         print(f"\nsaved {args.save}")
     else:
         plt.show()
+
+
+if __name__ == "__main__":
+    run(drawframe)

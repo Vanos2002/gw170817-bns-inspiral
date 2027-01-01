@@ -33,6 +33,7 @@ All the equations in `gw170817_magnetic.cpp`, with explanations: [docs/gw170817_
 | `gw170817_magnetic.cpp` | BNS simulation: 3PN effective-one-body dynamics with resummed tides (Bini–Damour–Faye), 3.5PN + 1PN-tidal GW flux, leading spin–orbit coupling, and magnetic dipole–dipole forces and torques. The harmonic-gauge 3.5PN equations of motion are kept as an option (`USE_EOB = false`). The references and checks are in the file header. |
 | `gw170817_plotting.py` | 3D animation: trajectories, spin and magnetic axes, and co-rotating dipole field lines. |
 | `gw170817_spacetime.py` | Slow-motion animation of the last orbits: warped spacetime sheet, gravitational waves and tidally stretched stars. |
+| `gw170817_spacetime_magnetic.py` | The same spacetime scene with the spin axes, magnetic axes and co-rotating dipole field lines of both stars (uses `gw170817_spacetime.py`). |
 | `gw170817_gw_generating.py` | Waveform h₊, h× from the simulated orbit (quadrupole formula), with an optional comparison run. |
 | `3_5PN_animation.cpp`, `cpp_plotting_interface.py` | BBH 3.5PN simulation (C++) and its plotter. |
 | `3_5PN_animation.py`, `2PN_animation.py`, `3_5PN_gw_generating.py` | Python BBH simulations and GW generation. |
@@ -57,6 +58,7 @@ To make the slow-motion spacetime video (`--orbits` and `--seconds` set how much
 
 ```bash
 python gw170817_spacetime.py --save media/gw170817_spacetime.mp4  # omit --save to open a window
+python gw170817_spacetime_magnetic.py --save media/gw170817_spacetime_magnetic.mp4  # with magnetic fields and spins
 ```
 
 To make the waveform plots:
