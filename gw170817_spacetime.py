@@ -45,7 +45,7 @@ args = ap.parse_args()
 args.grid = args.grid or (211 if args.save else 151)
 
 EXTENT = 48.0           # half-width of the sheet (M)
-HEIGHT = 40.0           # vertical scale of the sheet
+HEIGHT = 32.0           # vertical scale of the sheet
 HOLD_S = 2.0            # seconds to hold the last frame
 
 # ----------------------------------------------------------------------------------------------
@@ -136,6 +136,7 @@ ax.axis("off")
 ax.set_xlim(-60, 60); ax.set_ylim(-44, 36)
 CAMERA = {"azim": -60.0, "elev": 48.0}
 DISTANCE = 190.0        # camera distance (M)
+MIN_ELEV = 15.0         # lowest viewing angle when rotating (degrees)
 
 
 def camera_axes():
@@ -166,6 +167,7 @@ GRID = (line[:, None] | line[None, :])[..., None]
 RIM = np.clip((EXTENT - np.hypot(GX, GY)) / (0.25 * EXTENT), 0, 1)
 CMAP = LinearSegmentedColormap.from_list("sheet", ["#ffe9a8", "#ff8a4c", "#b03a8c", "#4a2f9c", "#1c2f7a", "#16245c"])
 artists = []
+drawn = {}
 
 
 def draw_mesh(x, y, z, rgba, zorder):
@@ -190,6 +192,10 @@ def draw_star(centre, R, eps, n, color, zorder):
 
 def drawframe(k):
     k = min(k, n_move - 1)
+    scene = (k, CAMERA["azim"], CAMERA["elev"])
+    if scene == drawn.get("scene"):                              # final hold: redraw only if the view is rotated
+        return artists
+    drawn["scene"] = scene
     for a in artists:
         a.remove()
     artists.clear()
@@ -203,7 +209,7 @@ def drawframe(k):
     Z, wave = sheet_height(GX, GY, time, p1, p2)
     depth = np.clip((Z - wave) / (0.4 * HEIGHT) + 1, 0, 1) ** 1.6        # colour: depth of the well ...
     col = CMAP(depth)[..., :3]
-    w = np.clip(wave / 2.0, -1, 1)[..., None]                     # ... with wave crests bright, troughs dark
+    w = np.clip(wave / 1.6, -1, 1)[..., None]                     # ... with wave crests bright, troughs dark
     col = np.where(w > 0, col + w * (np.array([0.35, 0.85, 1.0]) - col) * 0.75, col * (1 + 0.7 * w))
     col = np.where(GRID, col + 0.33 * (1 - col), col)
     rgba = np.dstack((np.clip(col, 0, 1), RIM))
@@ -211,13 +217,13 @@ def drawframe(k):
     order = np.s_[::(1 if np.sin(az) > 0 else -1), ::(1 if np.cos(az) > 0 else -1)]
     draw_mesh(GX[order], GY[order], Z[order], rgba[order], zorder=1)
 
-    # Stars rest in their wells; the one nearer the camera is drawn last
+    # Stars move in the orbital plane z = 0 and the sheet dips well below them, so from any view above the plane
+    # (elevation >= MIN_ELEV) nothing of the sheet can hide them. The star nearer the camera is drawn last.
     view = np.array([np.cos(az), np.sin(az)])
     for p, R, eps, c in sorted(((p1, R1, tidal_eps(m1, m2, R1, par["Lambda1"], s), "#ff9a76"),
                                 (p2, R2, tidal_eps(m2, m1, R2, par["Lambda2"], s), "#8fd0ff")),
                                key=lambda q: q[0][:2] @ view):
-        z0 = sheet_height(p[0], p[1], time, p1, p2)[0] + R
-        draw_star((p[0], p[1], z0), R, eps, n, c, zorder=3 + len(artists))
+        draw_star((p[0], p[1], 0.0), R, eps, n, c, zorder=3 + len(artists))
 
     e1, e2 = tidal_eps(m1, m2, R1, par["Lambda1"], s), tidal_eps(m2, m1, R2, par["Lambda2"], s)
     info.set_text(f"time to contact  {(t[-1] - time) * T0 * 1e3:7.2f} ms\n"
@@ -239,7 +245,7 @@ if __name__ == "__main__":
     def on_drag(event, last={}):
         if event.button == 1 and "x" in last:
             CAMERA["azim"] -= 0.3 * (event.x - last["x"])
-            CAMERA["elev"] = np.clip(CAMERA["elev"] - 0.3 * (event.y - last["y"]), 15, 89)
+            CAMERA["elev"] = np.clip(CAMERA["elev"] - 0.3 * (event.y - last["y"]), MIN_ELEV, 89)
         last.update(x=event.x, y=event.y)
 
     if not args.save:
